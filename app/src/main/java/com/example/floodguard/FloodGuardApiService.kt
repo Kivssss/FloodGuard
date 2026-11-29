@@ -26,6 +26,7 @@ object FloodGuardApiService {
     private val HOST_URLS: List<String> by lazy {
         linkedSetOf(
             BuildConfig.API_BASE_URL.trimEnd('/'),
+            "https://floodguard-backend-bd2c.onrender.com/api",
             "https://floodguard-app-90dp.onrender.com/api",
             "http://10.0.2.2:8000/api",
             "http://127.0.0.1:8000/api",

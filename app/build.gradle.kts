@@ -8,7 +8,7 @@ if (file("google-services.json").exists()) {
 }
 
 val floodguardApiUrl = providers.gradleProperty("floodguardApiUrl")
-    .orElse("http://10.0.2.2:3000/api")
+    .orElse("https://floodguard-backend-bd2c.onrender.com/api")
     .get()
 
 android {

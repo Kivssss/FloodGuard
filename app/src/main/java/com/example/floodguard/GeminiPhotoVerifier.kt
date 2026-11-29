@@ -63,6 +63,7 @@ object GeminiPhotoVerifier {
     private val BACKEND_VERIFY_URLS: List<String> by lazy {
         linkedSetOf(
             "${BuildConfig.API_BASE_URL.trimEnd('/')}/reports/verify-photo",
+            "https://floodguard-backend-bd2c.onrender.com/api/reports/verify-photo",
             "https://floodguard-app-90dp.onrender.com/api/reports/verify-photo",
             "http://10.0.2.2:8000/api/reports/verify-photo",
             "http://127.0.0.1:8000/api/reports/verify-photo",

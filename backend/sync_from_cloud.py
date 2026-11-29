@@ -8,7 +8,7 @@ import sqlite3
 import os
 import sys
 
-BASE_URL = "https://floodguard-app-90dp.onrender.com/api"
+BASE_URL = "https://floodguard-backend-bd2c.onrender.com/api"
 DB_PATH = os.path.join(os.path.dirname(__file__), "floodguard.db")
 
 def fetch_json(endpoint):
