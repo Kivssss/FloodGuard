@@ -1,0 +1,39 @@
+# Workflow for deploying only public documentation/status page to GitHub Pages
+# (Hardened: Never uploads repository source code or SQLite databases)
+name: Deploy static content to Pages
+
+on:
+  # Manual trigger only to prevent accidental exposure of source or data
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Prepare isolated public directory
+        run: |
+          mkdir -p _public_site
+          echo "<!DOCTYPE html><html><head><meta charset='utf-8'><title>FloodGuard Service</title></head><body><h1>FloodGuard Disaster Response System</h1><p>Status: Active</p></body></html>" > _public_site/index.html
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: '_public_site'
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

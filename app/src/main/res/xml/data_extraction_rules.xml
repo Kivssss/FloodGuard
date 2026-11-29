@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" path="floodguard.db" />
+        <exclude domain="sharedpref" path="floodguard_session.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" path="floodguard.db" />
+        <exclude domain="sharedpref" path="floodguard_session.xml" />
+    </device-transfer>
+</data-extraction-rules>

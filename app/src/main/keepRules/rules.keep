@@ -1,0 +1,21 @@
+# Add project specific R8 rules here.
+# AGP will combine all keep rule files in src/main/keepRules to pass to R8
+
+# Keep WebView @JavascriptInterface bridges used by MapActivity and DashboardActivity
+-keepattributes JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepclassmembers class com.example.floodguard.MapActivity$MapAppInterface {
+    public *;
+}
+-keepclassmembers class com.example.floodguard.DashboardActivity$DashboardMapInterface {
+    public *;
+}
+
+# Keep data models and enums serialized/deserialized across activities and SQLite
+-keep class com.example.floodguard.FloodReport { *; }
+-keep class com.example.floodguard.UserEntity { *; }
+-keep class com.example.floodguard.FloodBroadcast { *; }
+-keep class com.example.floodguard.SeverityLevel { *; }
+-keep class com.example.floodguard.VoteType { *; }
