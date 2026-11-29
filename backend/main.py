@@ -425,18 +425,26 @@ def verify_flood_photo_with_gemini(photo_uri: str, allow_short_uri: bool = False
 
 app = FastAPI(title="FloodGuard Backend", version="2.1.0")
 
-# SQLite / PostgreSQL Database setup
+# SQLite / PostgreSQL Database setup (with automatic fallback if cloud PostgreSQL is suspended)
 DB_FILE = os.path.join(BASE_DIR, "floodguard.db")
 _raw_db_url = (os.getenv("DATABASE_URL") or "").strip()
 if _raw_db_url.startswith("postgres://"):
     _raw_db_url = "postgresql://" + _raw_db_url[len("postgres://"):]
 SQLALCHEMY_DATABASE_URL = _raw_db_url or f"sqlite:///{DB_FILE}"
-connect_args = {"check_same_thread": False} if SQLALCHEMY_DATABASE_URL.startswith("sqlite") else {}
+connect_args = {"check_same_thread": False} if SQLALCHEMY_DATABASE_URL.startswith("sqlite") else {"connect_timeout": 5}
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
     connect_args=connect_args,
     pool_pre_ping=True,
 )
+if not SQLALCHEMY_DATABASE_URL.startswith("sqlite"):
+    try:
+        with engine.connect() as _test_conn:
+            _test_conn.execute(text("SELECT 1"))
+    except Exception as _db_err:
+        print(f"⚠️ Primary DATABASE_URL unreachable/suspended ({_db_err}); falling back to local SQLite.")
+        SQLALCHEMY_DATABASE_URL = f"sqlite:///{DB_FILE}"
+        engine = create_engine(SQLALCHEMY_DATABASE_URL, connect_args={"check_same_thread": False})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
