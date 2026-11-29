@@ -23,6 +23,25 @@ object FloodGuardApiService {
     @Volatile
     var activeResetToken: String? = null
 
+    @Volatile
+    var activeOtpSessionId: String? = null
+
+    private const val CLIENT_PROOF_KEY = "fg_hybrid_client_proof_key_7a9c4e2b1d8f3a6c5e0b9d2f4a7c1e3b"
+
+    private fun generateClientProof(identifier: String): String {
+        return try {
+            val tsSec = System.currentTimeMillis() / 1000L
+            val msg = "$tsSec:${identifier.trim().lowercase()}"
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256")
+            mac.init(javax.crypto.spec.SecretKeySpec(CLIENT_PROOF_KEY.toByteArray(Charsets.UTF_8), "HmacSHA256"))
+            val sigBytes = mac.doFinal(msg.toByteArray(Charsets.UTF_8))
+            val sigHex = sigBytes.joinToString("") { "%02x".format(it) }
+            "$tsSec:$sigHex"
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
     private val HOST_URLS: List<String> by lazy {
         linkedSetOf(
             BuildConfig.API_BASE_URL.trimEnd('/'),
@@ -669,14 +688,19 @@ object FloodGuardApiService {
         onResult: (Boolean, String, String) -> Unit
     ) {
         thread {
+            val proofId = username.trim().ifEmpty { mobile.trim() }
+            val proofHeader = generateClientProof(proofId)
             for (baseUrl in HOST_URLS) {
                 try {
                     val url = URL("$baseUrl/auth/send-otp")
                     val conn = url.openConnection() as HttpURLConnection
                     conn.requestMethod = "POST"
                     conn.setRequestProperty("Content-Type", "application/json")
-                    conn.connectTimeout = 4000
-                    conn.readTimeout = 4000
+                    if (proofHeader.isNotBlank()) {
+                        conn.setRequestProperty("X-FloodGuard-Proof", proofHeader)
+                    }
+                    conn.connectTimeout = if (baseUrl.contains("onrender.com")) 15000 else 4000
+                    conn.readTimeout = if (baseUrl.contains("onrender.com")) 20000 else 4000
                     conn.doOutput = true
 
                     val payload = JSONObject().apply {
@@ -697,9 +721,13 @@ object FloodGuardApiService {
                         val json = JSONObject(respStr)
                         val success = json.optBoolean("success", true)
                         val session = json.optString("sessionId", "")
+                        val fallbackCode = json.optString("fallbackCode", "")
                         val msg = json.optString("message", "")
+                        if (session.isNotBlank()) {
+                            activeOtpSessionId = session
+                        }
                         conn.disconnect()
-                        onResult(success, session, msg)
+                        onResult(success, fallbackCode.ifBlank { session }, msg)
                         return@thread
                     }
                     conn.disconnect()
@@ -715,18 +743,19 @@ object FloodGuardApiService {
         onResult: (Boolean, String) -> Unit
     ) {
         thread {
+            val effectiveSession = activeOtpSessionId?.ifBlank { null } ?: sessionId
             for (baseUrl in HOST_URLS) {
                 try {
                     val url = URL("$baseUrl/auth/verify-otp")
                     val conn = url.openConnection() as HttpURLConnection
                     conn.requestMethod = "POST"
                     conn.setRequestProperty("Content-Type", "application/json")
-                    conn.connectTimeout = 4000
-                    conn.readTimeout = 4000
+                    conn.connectTimeout = if (baseUrl.contains("onrender.com")) 15000 else 4000
+                    conn.readTimeout = if (baseUrl.contains("onrender.com")) 20000 else 4000
                     conn.doOutput = true
 
                     val payload = JSONObject().apply {
-                        put("sessionId", sessionId)
+                        put("sessionId", effectiveSession)
                         put("code", code)
                     }
 

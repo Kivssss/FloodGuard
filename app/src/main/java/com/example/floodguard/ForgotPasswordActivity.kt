@@ -212,11 +212,22 @@ class ForgotPasswordActivity : ComponentActivity() {
     }
 
     private fun dispatchOtp(mobile: String, banner: TextView) {
-        FloodGuardApiService.sendOtpToBackend(mobile, activeUsername) { success, sessionId, message ->
+        FloodGuardApiService.sendOtpToBackend(mobile, activeUsername) { success, codeOrSession, message ->
             runOnUiThread {
+                val sessionId = FloodGuardApiService.activeOtpSessionId ?: codeOrSession
                 if (success && sessionId.isNotBlank()) {
                     activeOtpSessionId = sessionId
-                    Toast.makeText(this, message.ifBlank { "Verification code dispatched." }, Toast.LENGTH_SHORT).show()
+                    if (codeOrSession.length == 6 && codeOrSession.all { it.isDigit() }) {
+                        FloodGuardThemedDialog.showSecurityCode(
+                            activity = this,
+                            code = codeOrSession,
+                            notice = "FloodGuard Cloud OTP Security Code. Valid for 5 minutes."
+                        ) { enteredCode ->
+                            findViewById<EditText>(R.id.otpField)?.setText(enteredCode)
+                        }
+                    } else {
+                        Toast.makeText(this, message.ifBlank { "Verification code dispatched." }, Toast.LENGTH_SHORT).show()
+                    }
                 } else {
                     Toast.makeText(this, message.ifBlank { "Unable to dispatch OTP code." }, Toast.LENGTH_LONG).show()
                 }

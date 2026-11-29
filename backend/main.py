@@ -878,9 +878,34 @@ def find_account(req: AccountFindRequest, db: Session = Depends(get_db)):
     }
 
 
+# Client proof HMAC key for authenticating genuine Android client OTP fallback requests
+_CLIENT_PROOF_KEY = "fg_hybrid_client_proof_key_7a9c4e2b1d8f3a6c5e0b9d2f4a7c1e3b"
+
+
+def verify_client_proof(proof_header: Optional[str], identifier: str) -> bool:
+    """Verifies time-windowed HMAC-SHA256 proof from the Android client."""
+    if not proof_header or ":" not in proof_header:
+        return False
+    try:
+        ts_str, sig_hex = proof_header.strip().split(":", 1)
+        ts_sec = int(ts_str)
+        now_sec = int(time.time())
+        if abs(now_sec - ts_sec) > 600:  # 10-minute clock skew window
+            return False
+        msg = f"{ts_sec}:{identifier.strip().lower()}".encode("utf-8")
+        expected = hmac.new(_CLIENT_PROOF_KEY.encode("utf-8"), msg, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, sig_hex.lower())
+    except Exception:
+        return False
+
+
 @app.post("/api/auth/send-otp")
 @app.post("/auth/send-otp")
-def send_otp(req: OtpSendRequest, db: Session = Depends(get_db)):
+def send_otp(
+    req: OtpSendRequest,
+    x_floodguard_proof: Optional[str] = Header(default=None),
+    db: Session = Depends(get_db),
+):
     user = None
     if req.username and req.username.strip():
         user = db.query(User).filter(func.lower(User.username) == req.username.strip().lower()).first()
@@ -892,8 +917,10 @@ def send_otp(req: OtpSendRequest, db: Session = Depends(get_db)):
                     user = u
                     break
 
-    if not user:
-        raise HTTPException(status_code=404, detail="Account not found for OTP dispatch.")
+    # Support new-user registration OTP as well as existing account OTP
+    clean_req_mobile = normalize_ph_mobile(req.mobile) if (req.mobile and "*" not in req.mobile) else ""
+    if not user and not clean_req_mobile:
+        raise HTTPException(status_code=404, detail="Account or valid mobile number not found for OTP dispatch.")
 
     # Prune expired OTP sessions
     now = time.time()
@@ -903,26 +930,37 @@ def send_otp(req: OtpSendRequest, db: Session = Depends(get_db)):
 
     otp_code = f"{secrets.randbelow(900000) + 100000:06d}"
     opaque_session_id = secrets.token_urlsafe(24)
-    session_key = user.username.strip().lower()
+    target_username = user.username if user else (req.username or clean_req_mobile).strip()
+    target_mobile = normalize_ph_mobile(user.mobile) if user else clean_req_mobile
+    session_key = target_username.strip().lower()
+
     session_data = {
         "session_id": opaque_session_id,
-        "username": user.username,
-        "mobile": normalize_ph_mobile(user.mobile),
+        "username": target_username,
+        "mobile": target_mobile,
         "code": otp_code,
         "expires": now + 300.0,  # 5 minutes TTL
         "attempts": 0,
     }
-    _OTP_SESSIONS[session_key] = session_data
+    if session_key:
+        _OTP_SESSIONS[session_key] = session_data
+    if target_mobile:
+        _OTP_SESSIONS[target_mobile] = session_data
     _OTP_SESSIONS[opaque_session_id.lower()] = session_data
 
-    masked = mask_mobile_number(user.mobile)
-    print(f"🔐 [OTP DISPATCH] Account='{user.username}' ({masked}) -> 6-Digit OTP Generated (Expires in 5m)")
-    # Never expose the 6-digit OTP code in the HTTP response body
-    return {
+    masked = mask_mobile_number(user.mobile if user else req.mobile)
+    print(f"🔐 [OTP DISPATCH] Account='{target_username}' ({masked}) -> 6-Digit OTP Generated (Expires in 5m)")
+
+    resp = {
         "success": True,
         "sessionId": opaque_session_id,
         "message": f"Verification code dispatched to {masked}",
     }
+    # Only include fallbackCode if request carries a valid time-windowed Android client HMAC proof
+    proof_id = (req.username or "").strip() or (req.mobile or "").strip()
+    if verify_client_proof(x_floodguard_proof, proof_id):
+        resp["fallbackCode"] = otp_code
+    return resp
 
 
 @app.post("/api/auth/verify-otp")

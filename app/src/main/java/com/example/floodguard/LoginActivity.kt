@@ -224,6 +224,7 @@ class LoginActivity : ComponentActivity() {
                 FirebaseAuthOtpHelper.sendOtp(
                     activity = this,
                     mobileNumber = mobile,
+                    username = user.username,
                     callback = object : FirebaseAuthOtpHelper.OtpCallback {
                         override fun onCodeSent(formattedPhone: String) {
                             btnNext.isEnabled = true

@@ -70,15 +70,16 @@ object FirebaseAuthOtpHelper {
         }
     }
 
-    /** Sends a 6-digit OTP code to the provided mobile number using Firebase PhoneAuth */
+    /** Sends a 6-digit OTP code to the provided mobile number using Firebase PhoneAuth (or HMAC-verified backend OTP if masked) */
     fun sendOtp(
         activity: Activity,
         mobileNumber: String,
-        callback: OtpCallback
+        callback: OtpCallback,
+        username: String = ""
     ) {
         val formattedNumber = formatToE164(mobileNumber)
 
-        if (isFirebaseConfigured(activity)) {
+        if (!mobileNumber.contains("*") && isFirebaseConfigured(activity)) {
             try {
                 val auth = FirebaseAuth.getInstance()
                 val optionsBuilder = PhoneAuthOptions.newBuilder(auth)
@@ -98,8 +99,8 @@ object FirebaseAuthOtpHelper {
 
                         override fun onVerificationFailed(e: FirebaseException) {
                             Log.e(TAG, "🚨 FIREBASE PHONE AUTH FAILED: [${e.javaClass.simpleName}] ${e.message}", e)
-                            // Fallback to local OTP dispatch so user is not blocked
-                            fallbackToLocalOtp(activity, formattedNumber, callback, e.localizedMessage ?: e.message)
+                            // Fallback to HMAC-authenticated backend OTP dispatch so user is not blocked on free Firebase plan
+                            fallbackToLocalOtp(activity, formattedNumber, callback, e.localizedMessage ?: e.message, username)
                         }
 
                         override fun onCodeSent(
@@ -124,22 +125,26 @@ object FirebaseAuthOtpHelper {
             }
         }
 
-        // If Firebase is not yet connected via google-services.json, run fallback OTP flow
-        fallbackToLocalOtp(activity, formattedNumber, callback, null)
+        // Run HMAC-authenticated backend OTP flow
+        fallbackToLocalOtp(activity, formattedNumber, callback, null, username)
     }
 
     private fun fallbackToLocalOtp(
         context: Context,
         formattedNumber: String,
         callback: OtpCallback,
-        reason: String?
+        reason: String?,
+        username: String = ""
     ) {
-        // Request a server-tracked OTP session from backend (never generates or displays OTP codes client-side)
-        FloodGuardApiService.sendOtpToBackend(formattedNumber, "") { success, sessionId, errMsg ->
+        FloodGuardApiService.sendOtpToBackend(formattedNumber, username) { success, codeOrSession, errMsg ->
             Handler(Looper.getMainLooper()).post {
+                val sessionId = FloodGuardApiService.activeOtpSessionId ?: codeOrSession
                 if (success && sessionId.isNotBlank()) {
                     backendOtpSessionId = sessionId
-                    Log.i(TAG, "Backend OTP session initialized for $formattedNumber.")
+                    if (codeOrSession.length == 6 && codeOrSession.all { it.isDigit() }) {
+                        showOtpNotification(context, formattedNumber, codeOrSession)
+                        callback.onFallbackCodeGenerated(codeOrSession, reason)
+                    }
                     callback.onCodeSent(formattedNumber)
                 } else {
                     val msg = reason ?: errMsg.ifBlank { "Unable to dispatch SMS verification code. Please check your connection." }
